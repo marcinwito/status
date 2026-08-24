@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DIST_DIR = BASE_DIR / "frontend" / "dist"
-PORT = int(os.getenv("PORT", "80"))
+PORT = int(os.getenv("PORT", "5151"))
 
 APPS = [
     {"id": "dom", "name": "Analityka nieruchomości", "description": "Portale i okazje mieszkaniowe", "url": "http://raspberrypi.local:8080/", "port": 8080, "services": ["dom.service", "backend.service"]},

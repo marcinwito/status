@@ -35,7 +35,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now status.service
 ```
 
-Dashboard będzie dostępny pod `http://raspberrypi.local/`.
+Dashboard będzie dostępny pod `http://raspberrypi.local:5151/`.
 
 ## GitHub Actions deployment
 

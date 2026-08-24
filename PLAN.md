@@ -4,7 +4,7 @@ Plan aplikacji centralnego huba dla usług i aplikacji uruchomionych na Raspberr
 
 ## Cel
 
-Jedna aplikacja dostępna pod adresem `http://raspberrypi.local:80/`, która:
+Jedna aplikacja dostępna pod adresem `http://raspberrypi.local:5151/`, która:
 
 - pozwala przejść do wszystkich aplikacji,
 - pokazuje dostępność aplikacji po HTTP,
@@ -21,7 +21,7 @@ Nowy projekt będzie znajdował się w katalogu `status/`.
 - Metryki systemowe: `psutil`
 - Status usług: `systemctl show`
 - Odświeżanie danych: polling co 15-30 sekund
-- Port produkcyjny: `80`
+- Port produkcyjny: `5151`
 - Port lokalnego developmentu: `8787`
 - Deployment: osobna usługa `status.service`
 - Dostęp: sieć lokalna Raspberry Pi
