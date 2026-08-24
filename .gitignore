@@ -1,0 +1,6 @@
+backend/__pycache__/
+backend/*.py[cod]
+backend/.venv/
+frontend/node_modules/
+frontend/*.tsbuildinfo
+*.log

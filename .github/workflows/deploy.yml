@@ -1,0 +1,126 @@
+name: Validate and deploy Raspberry Pi Hub
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-status-raspberry-pi
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Raspberry Pi
+    runs-on: [self-hosted]
+    timeout-minutes: 30
+    environment: production
+
+    env:
+      APP_NAME: status
+      APP_DIR: /opt/status
+      BACKUP_DIR: /opt/status-backups
+      SYSTEMD_DIR: /usr/lib/systemd/system
+      SERVICE_NAME: status.service
+      APP_PORT: '80'
+      BUILD_DIR: ${{ runner.temp }}/status-build
+
+    steps:
+      - name: Deployment info
+        run: |
+          set -euo pipefail
+          echo "Deploy commit: $GITHUB_SHA"
+          echo "Repository:    $GITHUB_REPOSITORY"
+          echo "App directory: $APP_DIR"
+
+      - name: Clone exact commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          rm -rf "$BUILD_DIR"
+          REPO_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git clone --depth 1 "$REPO_URL" "$BUILD_DIR"
+          git -C "$BUILD_DIR" fetch --depth 1 origin "$GITHUB_SHA"
+          git -C "$BUILD_DIR" checkout --quiet "$GITHUB_SHA"
+          git -C "$BUILD_DIR" remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
+
+      - name: Verify committed deployment files
+        run: |
+          set -euo pipefail
+          test -f "$BUILD_DIR/backend/app.py"
+          test -f "$BUILD_DIR/backend/requirements.txt"
+          if [ ! -f "$BUILD_DIR/frontend/dist/index.html" ]; then
+            echo "Brak frontend/dist/index.html w commitcie." >&2
+            echo "Uruchom lokalnie: cd frontend && npm install && npm run build" >&2
+            echo "Następnie zacommituj katalog frontend/dist." >&2
+            exit 1
+          fi
+          test -f "$BUILD_DIR/status.service"
+
+      - name: Backup current installation
+        run: |
+          set -euo pipefail
+          if [ -d "$APP_DIR" ]; then
+            sudo mkdir -p "$BACKUP_DIR"
+            TS="$(date +%Y%m%d-%H%M%S)"
+            BACKUP_FILE="$BACKUP_DIR/${APP_NAME}-${TS}.tar.gz"
+            sudo tar czf "$BACKUP_FILE" -C /opt "$APP_NAME"
+            sudo find "$BACKUP_DIR" -maxdepth 1 -type f -name "${APP_NAME}-*.tar.gz" -printf '%T@ %p\n' \
+              | sort -nr | tail -n +11 | cut -d' ' -f2- | xargs -r sudo rm -f
+            echo "Backup: $BACKUP_FILE"
+          else
+            echo "First deployment - backup skipped."
+          fi
+
+      - name: Sync application files
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$APP_DIR"
+          sudo rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='.venv/' \
+            "$BUILD_DIR"/ "$APP_DIR"/
+          sudo chown -R root:root "$APP_DIR"
+
+      - name: Install Python environment
+        run: |
+          set -euo pipefail
+          if [ ! -x "$APP_DIR/.venv/bin/python" ]; then
+            sudo python3 -m venv "$APP_DIR/.venv"
+          fi
+          sudo "$APP_DIR/.venv/bin/python" -m pip install --upgrade pip
+          sudo "$APP_DIR/.venv/bin/pip" install -r "$APP_DIR/backend/requirements.txt"
+
+      - name: Install systemd unit
+        run: |
+          set -euo pipefail
+          sudo install -m 0644 "$APP_DIR/$SERVICE_NAME" "$SYSTEMD_DIR/$SERVICE_NAME"
+          sudo systemctl daemon-reload
+          sudo systemctl enable "$SERVICE_NAME"
+
+      - name: Restart hub
+        run: |
+          set -euo pipefail
+          sudo systemctl restart "$SERVICE_NAME"
+
+      - name: Verify deployment
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error "http://127.0.0.1:${APP_PORT}/api/health" >/dev/null; then
+              echo "Hub API is healthy."
+              exit 0
+            fi
+            echo "Attempt $attempt/30 - waiting for API..."
+            sleep 2
+          done
+          sudo systemctl --no-pager --full status "$SERVICE_NAME" || true
+          sudo journalctl -u "$SERVICE_NAME" --no-pager -n 50 || true
+          exit 1
+
+      - name: Cleanup
+        if: always()
+        run: rm -rf "$BUILD_DIR"
